@@ -172,7 +172,7 @@ function svg(){
   const pts=[0,1,2,3,4,5].map(k=>hq(k).join(',')).join(' ');
   let o='<svg id="board" viewBox="'+curVB.join(' ')+'"><polygon points="'+pts+'" fill="#173b7a" stroke="#ffd66b" stroke-width="30" stroke-linejoin="round"/>';
   for(let k=0;k<6;k++)o+='<line x1="0" y1="0" x2="'+hq(k)[0]+'" y2="'+hq(k)[1]+'" stroke="#ffd66b" stroke-width="27"/>';
-  const dests=S.phase==='move'&&mine(S.turn)?S.dests:[];
+  const dests=S.phase==='move'?S.dests:[];
   // cases ordinaires d'abord, bases et centre par-dessus
   const big=id=>id==='h'||board[id].type==='base',order=Object.keys(board).sort((a,b)=>big(a)-big(b));
   for(const id of order){
