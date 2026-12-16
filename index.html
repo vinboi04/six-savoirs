@@ -104,11 +104,12 @@ function skipTwo(){if(!S.pair||!mine(reader()))return;S.pair=S.pair.map(q=>pick(
 const badge=l=>'<span class="badge">'+(EMO[l]||l)+'</span>';
 let draftEmo=[];
 function fixEmo(){const keep=[];draft.forEach((_,i)=>{let e=draftEmo[i];if(!e||keep.includes(e)){e=[DEF[L[i]],...ALLE].find(x=>!keep.includes(x)&&!draftEmo.slice(i+1,draft.length).includes(x))||ALLE.find(x=>!keep.includes(x))}draftEmo[i]=e;keep.push(e)});draftEmo.length=draft.length}
+function setEmo(i,e){fixEmo();if(!draftEmo.some((x,j)=>j!==i&&x===e))draftEmo[i]=e;setup()}
 function cycEmo(i){fixEmo();let k=ALLE.indexOf(draftEmo[i]);for(let n=0;n<6;n++){k=(k+1)%6;if(!draftEmo.some((e,j)=>j!==i&&e===ALLE[k])){draftEmo[i]=ALLE[k];break}}setup()}
 function setup(){fixEmo();
   app.innerHTML='<h1>⭐ Les Six Savoirs</h1><div class="card">'
-  +draft.map((n,i)=>'<div class="line"><span class="badge" style="cursor:pointer" onclick="cycEmo('+i+')">'+draftEmo[i]+'</span>'+'<input maxlength="16" placeholder="Équipe '+L[i]+'" value="'+esc(n)+'" oninput="draft['+i+']=this.value"></div>').join('')
-  +'<p class="small">Touchez l’icône d’une équipe pour la changer.</p>'+(draft.length<6?'<button class="alt" onclick="draft.push(\'\');setup()">Ajouter une équipe</button>':'')
+  +draft.map((n,i)=>'<div class="line">'+emoSelect(ALLE.filter(e=>e===draftEmo[i]||!draftEmo.includes(e)),draftEmo[i],'setEmo('+i+',this.value)')+'<input maxlength="16" placeholder="Équipe '+L[i]+'" value="'+esc(n)+'" oninput="draft['+i+']=this.value"></div>').join('')
+  +'<p class="small">Menu à gauche du nom : choisissez l’icône de chaque équipe.</p>'+(draft.length<6?'<button class="alt" onclick="draft.push(\'\');setup()">Ajouter une équipe</button>':'')
   +(draft.length>2?'<button class="alt" onclick="draft.pop();setup()">Retirer une équipe</button>':'')
   +'<p><b>Questions de la partie</b></p>'
   +[['nous','Nos questions',count(BANK)],['oq','OpenQuizzDB',count(OQ.flat())],['mix','Les deux mélangées',count(BANK)+count(OQ.flat())]].map(([k,l,n])=>'<button class="'+(source===k?'':'alt')+'" aria-pressed="'+(source===k)+'" onclick="source=\''+k+'\';setup()">'+(source===k?'✓ ':'')+l+' ('+n+')</button>').join('')
@@ -275,7 +276,7 @@ function update(){
 // ===== Plusieurs téléphones (Supabase) =====
 const SB_URL='https://rxiibrjljcmnnuzzgsja.supabase.co',SB_KEY='sb_publishable_8o6PEw_LTbD9bLRrgQTJSw_w2Vvlgfe';
 const CK='six-savoirs-client',sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let MODE=null,G=null,REV=0,CID=null,cloud='ko',sb=null,busy=false,dirty=false,creating=false,spectate=false,joinName='',joinEmo='🖕',deferred=false,prevNeed=false;
+let MODE=null,G=null,REV=0,CID=null,cloud='ko',sb=null,busy=false,dirty=false,creating=false,spectate=false,joinName='',joinEmo='🖕',joinSel='',deferred=false,prevNeed=false;
 try{CID=localStorage.getItem(CK)}catch{}
 if(!CID){CID=Math.random().toString(36).slice(2)+Date.now().toString(36);try{localStorage.setItem(CK,CID)}catch{}}
 const libre=()=>({status:'libre',teams:[],wins:{},S:null,used:{},t:Date.now()});
@@ -338,6 +339,7 @@ function showRemote(){
 document.addEventListener('focusout',()=>{if(deferred)setTimeout(()=>{if(deferred&&!(document.activeElement&&document.activeElement.tagName==='INPUT')){deferred=false;show()}},400)});
 function syncEmo(){for(const l of L)EMO[l]=DEF[l];if(MODE!=='multi'){if(S&&S.teams)for(const t of S.teams)if(t.emo)EMO[t.icon]=t.emo}else if(G&&G.teams)for(const t of G.teams)if(t.emo)EMO[t.letter]=t.emo}
 function freeEmo(){const tk=G&&G.teams?G.teams.map(t=>t.emo||DEF[t.letter]):[];return ALLE.filter(e=>!tk.includes(e))}
+const emoSelect=(list,cur,on)=>'<select style="width:auto;flex:none;font-size:24px;border-radius:14px;border:2px solid #ddd8ca;padding:6px;margin:5px 8px 5px 0;background:#fff" onchange="'+on+'">'+list.map(e=>'<option'+(e===cur?' selected':'')+'>'+e+'</option>').join('')+'</select>';
 function pickEmo(e){joinEmo=e;show()}
 function show(){
   syncEmo();
@@ -357,8 +359,8 @@ function setSrc(k){if(isMaster()){G.source=k;commit()}}
 function createScreen(){
   app.innerHTML='<h1>⭐ Les Six Savoirs</h1><div class="card"><p><b>Créer une partie à plusieurs téléphones</b></p>'
   +'<p class="small">Vous êtes le maître : vous lancez la partie. Les autres ouvrent le même lien et rejoignent.</p>'
-  +'<div class="line"><span class="badge">'+joinEmo+'</span><input maxlength="16" placeholder="Nom de votre équipe" value="'+esc(joinName)+'" oninput="joinName=this.value"></div>'
-  +'<p class="small">Choisissez votre icône :</p><div class="grid">'+ALLE.map(e=>'<button style="font-size:28px;padding:8px;'+(e===joinEmo?'outline:3px solid #e5383b;':'')+'" onclick="pickEmo(\''+e+'\')">'+e+'</button>').join('')+'</div>'
+  +'<div class="line">'+emoSelect(ALLE,joinEmo,'pickEmo(this.value)')+'<input maxlength="16" placeholder="Nom de votre équipe" value="'+esc(joinName)+'" oninput="joinName=this.value"></div>'
+  +'<p class="small">Menu à gauche : choisissez votre icône.</p>'
   +'<p><b>Questions de la partie</b></p>'+srcButtons(source,'pickSrc')
   +'<br><br><button style="background:#1e9e62" onclick="ouvrirSalon()">Ouvrir la partie</button><button class="alt" onclick="creating=false;show()">Retour</button></div>';
 }
@@ -377,7 +379,7 @@ function lobby(){
       +(master&&t.letter!==G.master?'<button class="alt" style="width:auto;margin:0 0 0 auto;padding:6px 12px" onclick="retirer(\''+t.letter+'\')">✕</button>':'')+'</div>').join('')+'</div>';
   if(m<0){
     h+='<div class="card"><p><b>Rejoindre la partie</b></p><input maxlength="16" placeholder="Nom de votre équipe" value="'+esc(joinName)+'" oninput="joinName=this.value">'
-      +(free.length?'<p class="small">Touchez votre icône pour entrer :</p><div class="grid">'+free.map(c=>'<button style="font-size:28px;padding:8px" onclick="rejoindre(\''+c+'\')">'+c+'</button>').join('')+'</div>':'<p>La partie est complète (6 équipes).</p>')+'</div>';
+      +(free.length?(joinSel=free.includes(joinSel)?joinSel:free[0],'<p class="small">Choisissez votre icône :</p><div class="line">'+emoSelect(free,joinSel,'joinSel=this.value')+'<button class="ok" style="margin:5px 0" onclick="rejoindre(joinSel)">Rejoindre</button></div>'):'<p>La partie est complète (6 équipes).</p>')+'</div>';
   }else if(master){
     h+='<div class="card"><p><b>Questions de la partie</b></p>'+srcButtons(G.source||'nous','setSrc')+'</div>'
       +(G.teams.length>=2?'<button class="ok" onclick="lancer()">Commencer la partie</button>':'<div class="card"><p class="small">Il faut au moins 2 équipes. Envoyez le lien de cette page aux autres téléphones.</p></div>')
