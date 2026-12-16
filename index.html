@@ -512,11 +512,10 @@ function pie(g){
 let tapN=0,tapT=0;
 function tstClose(){const d=document.getElementById('tst');if(d)d.remove()}
 function tstDo(k){
-  const t=S.teams[S.turn];
-  if(k===6){t.gems=[0,1,2,3,4,5];t.pos='h';S.phase='roll';S.question=null;S.final=null}
-  else if(k===5){t.gems=[0,1,2,3,4];S.phase='roll';S.question=null}
-  else{t.gems=[0,1,2,3,4,5];t.pos='h';S.final={i:0,good:0};ask(0)}
-  S.dests=[];tstClose();update();
+  const t=S.teams[S.turn];S.dests=[];S.pair=null;
+  if(k===6){t.gems=[0,1,2,3,4,5];t.pos='h';S.final={i:0,good:0};ask(0)}
+  else{t.gems=[0,1,2,3,4];t.pos=Object.keys(board).find(id=>['base','wedge'].includes(board[id].type)&&board[id].cat===5);S.final=null;ask(5)}
+  tstClose();update();
 }
 function tstMenu(){
   if(!S||S.phase==='end'||!mine(S.turn))return;
@@ -524,9 +523,8 @@ function tstMenu(){
   const d=document.createElement('div');d.id='tst';
   d.style.cssText='position:fixed;inset:0;z-index:30;background:rgba(10,20,50,.7);display:flex;align-items:center;justify-content:center;padding:20px';
   d.innerHTML='<div class="card" style="max-width:360px;width:100%"><p><b>🛠️ Mode test</b><br><span class="small">Pour l’équipe qui joue : '+esc(S.teams[S.turn].name)+'</span></p>'
-   +'<button onclick="tstDo(6)">6 camemberts + au centre</button>'
-   +'<button onclick="tstDo(5)">5 camemberts (il manque Sports)</button>'
-   +'<button onclick="tstDo(7)">Lancer la finale tout de suite</button>'
+   +'<button onclick="tstDo(6)">Finale : 6 camemberts, au centre</button>'
+   +'<button onclick="tstDo(5)">5 camemberts : dernière question Sports</button>'
    +'<button class="alt" onclick="tstClose()">Fermer</button></div>';
   document.body.appendChild(d);
 }
