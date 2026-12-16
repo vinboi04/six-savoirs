@@ -102,10 +102,13 @@ function askTwo(two){S.pair=two.map(pick);S.question=null;S.shown=false;S.phase=
 function keep(i){if(!S.pair||!mine(reader()))return;S.other=S.pair[1-i];S.question=S.pair[i];S.pair=null;update()}
 function skipTwo(){if(!S.pair||!mine(reader()))return;S.pair=S.pair.map(q=>pick(q.cat));update()}
 const badge=l=>'<span class="badge">'+(EMO[l]||l)+'</span>';
-function setup(){
+let draftEmo=[];
+function fixEmo(){const keep=[];draft.forEach((_,i)=>{let e=draftEmo[i];if(!e||keep.includes(e)){e=[DEF[L[i]],...ALLE].find(x=>!keep.includes(x)&&!draftEmo.slice(i+1,draft.length).includes(x))||ALLE.find(x=>!keep.includes(x))}draftEmo[i]=e;keep.push(e)});draftEmo.length=draft.length}
+function cycEmo(i){fixEmo();let k=ALLE.indexOf(draftEmo[i]);for(let n=0;n<6;n++){k=(k+1)%6;if(!draftEmo.some((e,j)=>j!==i&&e===ALLE[k])){draftEmo[i]=ALLE[k];break}}setup()}
+function setup(){fixEmo();
   app.innerHTML='<h1>⭐ Les Six Savoirs</h1><div class="card">'
-  +draft.map((n,i)=>'<div class="line">'+badge(L[i])+'<input maxlength="16" placeholder="Équipe '+L[i]+'" value="'+esc(n)+'" oninput="draft['+i+']=this.value"></div>').join('')
-  +(draft.length<6?'<button class="alt" onclick="draft.push(\'\');setup()">Ajouter une équipe</button>':'')
+  +draft.map((n,i)=>'<div class="line"><span class="badge" style="cursor:pointer" onclick="cycEmo('+i+')">'+draftEmo[i]+'</span>'+'<input maxlength="16" placeholder="Équipe '+L[i]+'" value="'+esc(n)+'" oninput="draft['+i+']=this.value"></div>').join('')
+  +'<p class="small">Touchez l’icône d’une équipe pour la changer.</p>'+(draft.length<6?'<button class="alt" onclick="draft.push(\'\');setup()">Ajouter une équipe</button>':'')
   +(draft.length>2?'<button class="alt" onclick="draft.pop();setup()">Retirer une équipe</button>':'')
   +'<p><b>Questions de la partie</b></p>'
   +[['nous','Nos questions',count(BANK)],['oq','OpenQuizzDB',count(OQ.flat())],['mix','Les deux mélangées',count(BANK)+count(OQ.flat())]].map(([k,l,n])=>'<button class="'+(source===k?'':'alt')+'" aria-pressed="'+(source===k)+'" onclick="source=\''+k+'\';setup()">'+(source===k?'✓ ':'')+l+' ('+n+')</button>').join('')
@@ -113,7 +116,7 @@ function setup(){
   +'<p class="small">Questions OpenQuizzDB : <a href="https://www.openquizzdb.org">openquizzdb.org</a>, triées et adaptées, licence <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.fr">CC BY-SA 4.0</a>.</p></div>';
 }
 function start(){
-  MODE='solo';S={source,teams:draft.map((n,i)=>({name:n.trim()||'Équipe '+L[i],icon:L[i],pos:'h',gems:[]})),turn:rnd(draft.length),phase:'roll',msg:'',dests:[]};
+  MODE='solo';S={source,teams:draft.map((n,i)=>({name:n.trim()||'Équipe '+L[i],icon:L[i],emo:draftEmo[i],pos:'h',gems:[]})),turn:rnd(draft.length),phase:'roll',msg:'',dests:[]};
   S.msg=S.teams[S.turn].name+' commence.';update();
 }
 function quit(){source=S.source||'nous';draft=S.teams.map(t=>t.name.startsWith('Équipe ')?'':t.name);S=null;save();MODE=null;show()}
@@ -252,7 +255,7 @@ const you=()=>{
   const i=mi();
   return'<p class="small" style="text-align:center;color:#fff;opacity:.9;margin:-6px 0 8px">'+(i<0?'👀 Vous regardez la partie':'Vous êtes '+badge(G.teams[i].letter)+' <b>'+esc(G.teams[i].name)+'</b>'+(isMaster()?' · maître':''))+'</p>';
 };
-function render(){
+function render(){syncEmo();
   fxBefore();
   const M=MODE==='multi';
   const teams='<div class="grid">'+S.teams.map((t,i)=>'<div class="team '+(i===S.turn?'on':'')+'">'+badge(t.icon)+' '+esc(t.name)+(M&&G.wins&&G.wins[t.icon]?' 🏅'+G.wins[t.icon]:'')+pie(t.gems)+'</div>').join('')+'</div>';
@@ -333,7 +336,7 @@ function showRemote(){
   prevNeed=needsMe();
 }
 document.addEventListener('focusout',()=>{if(deferred)setTimeout(()=>{if(deferred&&!(document.activeElement&&document.activeElement.tagName==='INPUT')){deferred=false;show()}},400)});
-function syncEmo(){for(const l of L)EMO[l]=DEF[l];if(G&&G.teams)for(const t of G.teams)if(t.emo)EMO[t.letter]=t.emo}
+function syncEmo(){for(const l of L)EMO[l]=DEF[l];if(MODE!=='multi'){if(S&&S.teams)for(const t of S.teams)if(t.emo)EMO[t.icon]=t.emo}else if(G&&G.teams)for(const t of G.teams)if(t.emo)EMO[t.letter]=t.emo}
 function freeEmo(){const tk=G&&G.teams?G.teams.map(t=>t.emo||DEF[t.letter]):[];return ALLE.filter(e=>!tk.includes(e))}
 function pickEmo(e){joinEmo=e;show()}
 function show(){
