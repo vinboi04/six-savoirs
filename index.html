@@ -187,7 +187,8 @@ function svg(){
       if(s.type!=='cat')o+='<text x="'+x+'" y="'+(y+(s.type==='hub'?8:3.6))+'" font-size="'+(s.type==='hub'?22:10)+'" text-anchor="middle">'+(s.type==='hub'?'🏆':'🎲')+'</text>';
     }
   }
-  for(const id of dests){const[x,y]=pos(id);o+='<circle class="halo" cx="'+x+'" cy="'+y+'" r="'+(radius(id)+3)+'" fill="none" stroke="#fff" stroke-width="3"/>'}
+  if(dests.length)for(const id of order){if(dests.includes(id))continue;const[x,y]=pos(id);o+='<circle cx="'+x+'" cy="'+y+'" r="'+(radius(id)+2)+'" fill="#173b7a" opacity=".62" pointer-events="none"/>'}
+for(const id of dests){const[x,y]=pos(id);o+='<circle cx="'+x+'" cy="'+y+'" r="'+(radius(id)+6)+'" fill="none" stroke="#0d2552" stroke-width="11"/><circle class="halo" cx="'+x+'" cy="'+y+'" r="'+(radius(id)+6)+'" fill="none" stroke="#ffd66b" stroke-width="5"/>'}
   const groups={};S.teams.forEach(t=>(groups[t.pos]=groups[t.pos]||[]).push(t));
   for(const[id,list]of Object.entries(groups)){
     const[cx,cy]=pos(id),n=list.length,hub=id==='h',r=hub?(n===1?14:n<=3?10:8):(n>2?12:14);
