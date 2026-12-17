@@ -89,9 +89,9 @@ function pick(cat){
   if(src==='oq'||(src==='mix'&&rnd(BANK[cat].length+OQ[cat].reduce((n,l)=>n+l.length,0))>=BANK[cat].length)){
     const r=rnd(10),lvl=r<7?0:r<9?1:2;pool=OQ[cat][lvl];key='oq'+cat+'-'+lvl;
   }
-  // une question sur trois vient des questions récentes (2022-2026)
-  if(!rnd(3)){pool=RECENT[cat];key='new'+cat}
-  let u=used[key]||[];const done=new Set(u),ok=pool.map((_,i)=>i).filter(i=>!(flags[pool[i][0]]||{}).jeter);
+  // part des questions récentes (2022-2026) : réglage de la partie
+  if(!rnd(S.recent||3)){pool=RECENT[cat];key='new'+cat}
+  let u=used[key]||[];const done=new Set(u),ok=pool.map((_,i)=>i).filter(i=>!(flagOn(pool[i][0])||{}).jeter);
   let free=ok.filter(i=>!done.has(i));
   if(!free.length){u=[];free=ok.length?ok:pool.map((_,i)=>i)}
   const i=free[rnd(free.length)];used[key]=u.concat(i);
@@ -103,31 +103,59 @@ function pick(cat){
 const FK='six-savoirs-signalees';
 let flags={};try{flags=JSON.parse(localStorage.getItem(FK))||{}}catch{}
 function saveFlags(){try{localStorage.setItem(FK,JSON.stringify(flags))}catch{}}
+for(const f of Object.values(flags))f.t=f.t||1;
+const flagOn=q=>flags[q]&&!flags[q].off?flags[q]:null;
+// fusion question par question : la modification la plus récente gagne (un retrait est gardé comme « off »)
+function mergeFlags(src){
+  let ch=false;for(const[q,f]of Object.entries(src||{}))if(!flags[q]||f.t>flags[q].t){flags[q]=f;ch=true}
+  if(ch)saveFlags();return ch;
+}
+let syncing=false,again=false;
+async function syncFlags(){
+  if(!sb)return;
+  if(MODE==='multi'){push();return}
+  if(syncing){again=true;return}
+  syncing=true;
+  try{
+    for(let n=0;n<4;n++){
+      again=false;
+      const{data,error}=await sb.from('partie').select('rev,etat').eq('id',1).maybeSingle();
+      if(error||!data||MODE==='multi')break;
+      const cloudF=(data.etat&&data.etat.flags)||{},etat=data.etat||libre(),changed=mergeFlags(cloudF);
+      if(changed&&!S)show();
+      if(!Object.entries(flags).some(([q,f])=>!cloudF[q]||f.t>cloudF[q].t)){if(again)continue;break}
+      etat.flags=flags;
+      const res=await sb.from('partie').update({etat,rev:data.rev+1}).eq('id',1).eq('rev',data.rev).select('rev');
+      if(!res.error&&res.data&&res.data.length){REV=res.data[0].rev;G=etat;if(!again)break}
+    }
+  }catch{}
+  syncing=false;
+}
 function curQ(i){return i<0?S.question:S.pair&&S.pair[i]}
 function flag(i,kind){
   const q=curQ(i);if(!q||!mine(reader()))return;
-  const f=flags[q.q];
-  if(f&&(kind==='jeter')===!!f.jeter){delete flags[q.q];saveFlags();return render()}
-  flags[q.q]={a:q.a,cat:q.cat,jeter:kind==='jeter'};saveFlags();
+  const f=flagOn(q.q);
+  if(f&&(kind==='jeter')===!!f.jeter){flags[q.q]={...f,off:true,t:Date.now()};saveFlags();render();return syncFlags()}
+  flags[q.q]={a:q.a,cat:q.cat,jeter:kind==='jeter',t:Date.now()};saveFlags();syncFlags();
   if(kind!=='jeter'){toast('Notée « à corriger ».');return render()}
-  toast('Question jetée : elle ne sortira plus sur ce téléphone.');
+  toast('Question jetée : elle ne sortira plus.');
   if(i<0){if(S.final){S.question=pick(S.final.i);S.shown=false}else{S.question=pick(q.cat);S.shown=false}S.other=null}
   else S.pair[i]=pick(q.cat);
   update();
 }
 function flagButtons(i){
-  const q=curQ(i),f=q&&flags[q.q],b=(k,on,l)=>'<button class="alt" style="padding:7px 8px;font-size:14px" aria-pressed="'+on+'" onclick="flag('+i+',\''+k+'\')">'+(on?'✓ ':'')+l+'</button>';
+  const q=curQ(i),f=q&&flagOn(q.q),b=(k,on,l)=>'<button class="alt" style="padding:7px 8px;font-size:14px" aria-pressed="'+on+'" onclick="flag('+i+',\''+k+'\')">'+(on?'✓ ':'')+l+'</button>';
   return'<div class="row">'+b('corriger',!!(f&&!f.jeter),'✏️ À corriger')+b('jeter',!!(f&&f.jeter),'🗑️ À jeter')+'</div>';
 }
 function flagList(){
-  const k=Object.keys(flags);if(!k.length)return'';
+  const k=Object.keys(flags).filter(flagOn);if(!k.length)return'';
   return'<hr style="border:0;border-top:1px solid #ddd8ca;margin:14px 0"><p><b>Questions signalées ('+k.length+')</b></p>'
-    +k.map((q,i)=>'<p class="small">'+(flags[q].jeter?'🗑️':'✏️')+' '+esc(q)+' <i>'+esc(flags[q].a)+'</i> <a href="#" onclick="unflag('+i+');return false">retirer</a></p>').join('')
+    +'<p class="small">Liste commune à tous les téléphones connectés.</p>'+k.map((q,i)=>'<p class="small">'+(flags[q].jeter?'🗑️':'✏️')+' '+esc(q)+' <i>'+esc(flags[q].a)+'</i> <a href="#" onclick="unflag('+i+');return false">retirer</a></p>').join('')
     +'<button class="alt" onclick="copyFlags()">Copier la liste</button>';
 }
-function unflag(i){delete flags[Object.keys(flags)[i]];saveFlags();show()}
+function unflag(i){const q=Object.keys(flags).filter(flagOn)[i];if(!q)return;flags[q]={...flags[q],off:true,t:Date.now()};saveFlags();show();syncFlags()}
 function copyFlags(){
-  const t=Object.entries(flags).map(([q,f])=>(f.jeter?'À jeter':'À corriger')+' | '+CATS[f.cat]+' | '+q+' | '+f.a).join('\n');
+  const t=Object.entries(flags).filter(([q])=>flagOn(q)).map(([q,f])=>(f.jeter?'À jeter':'À corriger')+' | '+CATS[f.cat]+' | '+q+' | '+f.a).join('\n');
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Liste copiée.'),()=>prompt('Copiez la liste :',t));
 }
 function ask(cat){S.other=null;S.pair=null;S.question=pick(cat);S.shown=false;S.phase='question'}
@@ -144,16 +172,27 @@ function setup(){fixEmo();
   +draft.map((n,i)=>'<div class="line">'+emoSelect(ALLE.filter(e=>e===draftEmo[i]||!draftEmo.includes(e)),draftEmo[i],'setEmo('+i+',this.value)')+'<input maxlength="16" placeholder="Équipe '+L[i]+'" value="'+esc(n)+'" oninput="draft['+i+']=this.value"></div>').join('')
   +'<p class="small">Menu à gauche du nom : choisissez l’icône de chaque équipe.</p>'+(draft.length<6?'<button class="alt" onclick="draft.push(\'\');setup()">Ajouter une équipe</button>':'')
   +(draft.length>2?'<button class="alt" onclick="draft.pop();setup()">Retirer une équipe</button>':'')
-  +'<p><b>Questions de la partie</b></p><p class="small">Dans les trois choix, une question sur trois porte sur 2022-2026 ('+count(RECENT)+' questions).</p>'
+  +'<p><b>Questions de la partie</b></p>'
   +[['nous','Nos questions',count(BANK)],['oq','OpenQuizzDB',count(OQ.flat())],['mix','Les deux mélangées',count(BANK)+count(OQ.flat())]].map(([k,l,n])=>'<button class="'+(source===k?'':'alt')+'" aria-pressed="'+(source===k)+'" onclick="source=\''+k+'\';setup()">'+(source===k?'✓ ':'')+l+' ('+n+')</button>').join('')
-  +'<br><br><button style="background:#1e9e62" onclick="start()">Commencer</button>'+multiBtn()
+  +optsBlock(opts,'setOpt')+'<br><button style="background:#1e9e62" onclick="start()">Commencer</button>'+multiBtn()
   +'<p class="small">Questions OpenQuizzDB : <a href="https://www.openquizzdb.org">openquizzdb.org</a>, triées et adaptées, licence <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.fr">CC BY-SA 4.0</a>.</p>'+flagList()+'</div>';
 }
+let opts={recent:3,goal:6,timer:false};
+function optsBlock(o,fn){
+  const row=(title,k,list)=>'<p><b>'+title+'</b></p><div class="row">'+list.map(([v,l])=>'<button class="'+(o[k]===v?'':'alt')+'" style="padding:9px 4px;font-size:14px" aria-pressed="'+(o[k]===v)+'" onclick="'+fn+'(\''+k+'\','+v+')">'+(o[k]===v?'✓ ':'')+l+'</button>').join('')+'</div>';
+  return row('Questions sur 2022-2026','recent',[[6,'Peu'],[3,'Moyen'],[2,'Beaucoup']])
+    +'<p class="small">Environ une sur '+o.recent+'.</p>'
+    +row('Camemberts pour gagner','goal',[[3,'3'],[4,'4'],[6,'6']])
+    +row('Chrono de 30 secondes','timer',[[false,'Sans'],[true,'Avec']]);
+}
+function setOpt(k,v){opts[k]=v;show()}
+function setOptM(k,v){if(isMaster()){G.opts={...opts,...G.opts,[k]:v};commit()}}
 function start(){
-  MODE='solo';S={source,teams:draft.map((n,i)=>({name:n.trim()||'Équipe '+L[i],icon:L[i],emo:draftEmo[i],pos:'h',gems:[]})),turn:rnd(draft.length),phase:'roll',msg:'',dests:[]};
+  chronoKey='';
+  MODE='solo';S={source,...opts,teams:draft.map((n,i)=>({name:n.trim()||'Équipe '+L[i],icon:L[i],emo:draftEmo[i],pos:'h',gems:[]})),turn:rnd(draft.length),phase:'roll',msg:'',dests:[]};
   S.msg=S.teams[S.turn].name+' commence.';update();
 }
-function quit(){source=S.source||'nous';draft=S.teams.map(t=>t.name.startsWith('Équipe ')?'':t.name);S=null;save();MODE=null;show()}
+function quit(){source=S.source||'nous';opts={recent:S.recent||3,goal:S.goal||6,timer:!!S.timer};draft=S.teams.map(t=>t.name.startsWith('Équipe ')?'':t.name);S=null;save();MODE=null;show()}
 function rollNow(){S.die=1+rnd(6);S.dests=destinations(S.teams[S.turn].pos,S.die);S.phase='move';S.rollId=Date.now()}
 function roll(){if(S.phase!=='roll'||!mine(S.turn))return;S.die=1+rnd(6);S.dests=destinations(S.teams[S.turn].pos,S.die);rollNow();S.msg='';update()}
 function move(to){
@@ -161,7 +200,7 @@ function move(to){
   const t=S.teams[S.turn],s=board[to];t.pos=to;S.dests=[];
   if(s.type==='again'){S.msg=t.name+' relance le dé !';rollNow()}
   else if(s.type==='hub'){
-    if(t.gems.length===6){S.final={i:0,good:0};ask(0)}
+    if(t.gems.length>=(S.goal||6)){S.final={i:0,good:0};ask(0)}
     else{S.phase='pickcat';S.msg=t.name+' est au centre.'}
   }else if(s.type==='any'){S.phase='pickcat';S.msg='Case multicolore : choisissez votre catégorie.'}
   else if(s.type==='double')askTwo(s.two);
@@ -174,6 +213,7 @@ function skip(){if(S.phase!=='question'||!S.question||!mine(reader()))return;S.q
 function judge(ok){
   if(S.phase!=='question'||!S.shown||!S.question||!mine(reader()))return;
   const t=S.teams[S.turn],{cat,a}=S.question,f=S.final;
+  const st=t.st||(t.st=CATS.map(()=>[0,0]));st[cat][1]++;if(ok)st[cat][0]++;
   if(f){
     if(ok)f.good++;f.i++;
     if(f.i<6){S.question=pick(f.i);S.shown=false;return update()}
@@ -185,7 +225,7 @@ function judge(ok){
   S.question=null;S.other=null;
   if(ok){
     S.msg='✅ Bonne réponse de '+t.name+' : '+a;
-    if(['base','wedge'].includes(board[t.pos].type)&&!t.gems.includes(cat)){t.gems.push(cat);S.msg+=' · camembert gagné';S.win={id:Date.now(),cat:cat,name:t.name,icon:t.icon}}
+    if(['base','wedge'].includes(board[t.pos].type)&&!t.gems.includes(cat)){t.gems.push(cat);S.msg+=' · camembert gagné';if(t.gems.length===(S.goal||6))S.msg+=' · direction le centre !';S.win={id:Date.now(),cat:cat,name:t.name,icon:t.icon}}
   }else{S.msg='❌ Raté pour '+t.name+'. Réponse : '+a;S.turn=reader()}
   S.phase='roll';if(ok)rollNow();update();
 }
@@ -240,6 +280,14 @@ for(const id of dests){const[x,y]=pos(id);o+='<circle cx="'+x+'" cy="'+y+'" r="'
   for(const id of(mine(S.turn)?dests:[])){const[x,y]=pos(id);o+='<circle class="dest" cx="'+x+'" cy="'+y+'" r="14" fill="transparent" onclick="move(\''+id+'\')"/>'}
   return o+'</svg>';
 }
+let chronoKey='',chronoStart=0;
+function chrono(){
+  const el=document.getElementById('chrono');if(!el||!S||!S.question)return;
+  if(chronoKey!==S.question.q){chronoKey=S.question.q;chronoStart=Date.now()}
+  const left=Math.ceil(30-(Date.now()-chronoStart)/1000);
+  el.textContent=left>0?'⏱️ '+left+' s':'⏰ Temps écoulé';el.style.color=left>5?'':'#d92d20';
+}
+setInterval(chrono,250);
 const tag=c=>'<span class="tag" style="background:'+COL[c]+'">'+ICON[c]+' '+CATS[c]+'</span>';
 const label=id=>{const s=board[id];return s.type==='hub'?'🏆 Centre':s.type==='again'?'🎲 Relancer':s.type==='any'?'🌈 Au choix':s.type==='double'?ICON[s.two[0]]+ICON[s.two[1]]+' Double':ICON[s.cat]+' '+CATS[s.cat]+(s.type==='cat'?'':' ★')};
 const color=id=>{const s=board[id];return s.type==='double'?'linear-gradient(135deg,'+COL[s.two[0]]+' 50%,'+COL[s.two[1]]+' 50%)':['cat','base','wedge'].includes(s.type)?COL[s.cat]:'#25304f'};
@@ -252,8 +300,16 @@ function winsLine(){
   if(!G||!G.wins||!Object.keys(G.wins).length)return'';
   return'<p class="small">🏅 Parties gagnées : '+G.teams.map(t=>EMO[t.letter]+' '+(G.wins[t.letter]||0)).join(' · ')+'</p>';
 }
+function recap(){
+  return'<p><b>Récap de la partie</b></p>'+S.teams.map(t=>{
+    const st=t.st||[],good=st.reduce((n,c)=>n+c[0],0),all=st.reduce((n,c)=>n+c[1],0);
+    let best=-1;st.forEach(([g,n],i)=>{if(g&&(best<0||g/n>st[best][0]/st[best][1]||(g/n===st[best][0]/st[best][1]&&g>st[best][0])))best=i});
+    return'<p>'+badge(t.icon)+' <b>'+esc(t.name)+'</b> : '+good+' bonne(s) réponse(s) sur '+all
+      +(best<0?'':'<br><span class="small">Meilleure catégorie : '+ICON[best]+' '+CATS[best]+' ('+st[best][0]+' sur '+st[best][1]+')</span>')+'</p>';
+  }).join('');
+}
 function endPanel(t,n){
-  const h='<h1>🏆 '+n+' gagne !</h1>';
+  const h='<h1>🏆 '+n+' gagne !</h1>'+recap();
   if(MODE!=='multi')return h+'<button onclick="quit()">Nouvelle partie</button>';
   if(isMaster())return h+winsLine()+'<button class="ok" onclick="rejouer()">Rejouer avec les mêmes équipes</button><button class="alt" onclick="nouvellesEquipes()">Nouvelles équipes</button>';
   return h+winsLine()+'<p class="small">En attente du maître de la partie…</p>';
@@ -280,7 +336,7 @@ function panel(){
     +S.pair.map((q,i)=>tag(q.cat)+'<p class="q">'+esc(q.q)+'</p>'+list(q)+'<button style="background:'+COL[q.cat]+'" onclick="keep('+i+')">Ils répondent à celle-ci</button>'+flagButtons(i)+'<br>').join('')
     +'<button class="alt" onclick="skipTwo()">Changer les questions</button>';
   return fl+tag(S.question.cat)
-    +'<p class="small"><b>'+r+'</b> lit la question à <b>'+n+'</b></p><p class="q">'+esc(S.question.q)+'</p>'+list(S.question)
+    +'<p class="small"><b>'+r+'</b> lit la question à <b>'+n+'</b></p><p class="q">'+esc(S.question.q)+'</p>'+list(S.question)+(S.timer&&!S.shown?'<p class="q" id="chrono" role="timer" style="text-align:center"></p>':'')
     +(S.shown?'<p class="q">Réponse : <b>'+esc(S.question.a)+'</b></p>'+(S.other?'<p class="small">Pour info, l’autre question : '+esc(S.other.q)+'<br>Réponse : <b>'+esc(S.other.a)+'</b></p>':'')+'<div class="row"><button class="ok" onclick="judge(true)">Bonne</button><button class="no" onclick="judge(false)">Mauvaise</button></div>'
     :'<button onclick="reveal()">Voir la réponse</button><button class="alt" onclick="skip()">Changer de question</button>')+flagButtons(-1);
 }
@@ -293,14 +349,14 @@ const you=()=>{
 function render(){syncEmo();
   fxBefore();
   const M=MODE==='multi';
-  const teams='<div class="grid">'+S.teams.map((t,i)=>'<div class="team '+(i===S.turn?'on':'')+'">'+badge(t.icon)+' '+esc(t.name)+(M&&G.wins&&G.wins[t.icon]?' 🏅'+G.wins[t.icon]:'')+pie(t.gems)+'</div>').join('')+'</div>';
+  const teams='<div class="grid">'+S.teams.map((t,i)=>'<div class="team '+(i===S.turn?'on':'')+'">'+badge(t.icon)+' '+esc(t.name)+(M&&G.wins&&G.wins[t.icon]?' 🏅'+G.wins[t.icon]:'')+pie(t.gems)+(S.goal&&S.goal<6?'<span class="small">'+t.gems.length+' sur '+S.goal+'</span>':'')+'</div>').join('')+'</div>';
   const card='<div class="card">'+panel()+'</div>',msg=S.msg?'<div class="card">'+esc(S.msg)+'</div>':'';
   const focus=S.phase==='question';
   const bottom=!M?'<button class="alt" onclick="askQuit()">'+(sure?'Confirmer : abandonner la partie':'Abandonner')+'</button>'
     :isMaster()?'<button class="alt" onclick="askQuit()">'+(sure?'Confirmer : terminer la partie pour tout le monde':'Terminer la partie')+'</button>'
     :mi()<0?'<button class="alt" onclick="spectate=false;show()">Choisir mon équipe</button>':'';
   app.innerHTML='<h1>⭐ Les Six Savoirs</h1>'+you()+(focus?card+teams+svg():S.phase==='roll'?card+msg+teams+svg():teams+msg+svg()+card)+bottom;
-  fxAfter();
+  fxAfter();chrono();
 }
 function update(){
   sure=false;
@@ -313,7 +369,7 @@ const CK='six-savoirs-client',sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let MODE=null,G=null,REV=0,CID=null,cloud='ko',sb=null,busy=false,dirty=false,creating=false,spectate=false,joinName='',joinEmo='🖕',joinSel='',deferred=false,prevNeed=false;
 try{CID=localStorage.getItem(CK)}catch{}
 if(!CID){CID=Math.random().toString(36).slice(2)+Date.now().toString(36);try{localStorage.setItem(CK,CID)}catch{}}
-const libre=()=>({status:'libre',teams:[],wins:{},S:null,used:{},t:Date.now()});
+const libre=()=>({status:'libre',teams:[],wins:{},S:null,used:{},flags,t:Date.now()});
 const fresh=g=>!!(g&&g.status&&g.status!=='libre'&&Date.now()-(g.t||0)<6*36e5);
 const mi=()=>MODE==='multi'&&G?G.teams.findIndex(t=>t.owner===CID):-1;
 const isMaster=()=>{const i=mi();return i>=0&&G.teams[i].letter===G.master};
@@ -328,7 +384,7 @@ function toast(m){
   d.textContent=m;d.style.display='block';clearTimeout(d.t);d.t=setTimeout(()=>d.style.display='none',3500);
 }
 function adopt(row){
-  REV=row.rev;G=row.etat||libre();
+  REV=row.rev;G=row.etat||libre();mergeFlags(G.flags);
   if(MODE!=='solo'){S=G.S||null;used=G.used||(G.used={})}
 }
 async function pull(force,quiet){
@@ -347,7 +403,7 @@ async function push(){
   busy=true;let tries=0;
   try{
     do{
-      dirty=false;G.t=Date.now();G.used=used;
+      dirty=false;G.t=Date.now();G.used=used;G.flags=flags;
       let res;
       try{res=await sb.from('partie').update({etat:G,rev:REV+1}).eq('id',1).eq('rev',REV).select('rev')}catch(e){res={error:e}}
       if(res.error){cloud='ko';if(++tries>4){toast('Connexion perdue. Vérifiez le réseau.');await pull(true);break}dirty=true;await sleep(1200);continue}
@@ -396,13 +452,13 @@ function createScreen(){
   +'<div class="line">'+emoSelect(ALLE,joinEmo,'pickEmo(this.value)')+'<input maxlength="16" placeholder="Nom de votre équipe" value="'+esc(joinName)+'" oninput="joinName=this.value"></div>'
   +'<p class="small">Menu à gauche : choisissez votre icône.</p>'
   +'<p><b>Questions de la partie</b></p>'+srcButtons(source,'pickSrc')
-  +'<br><br><button style="background:#1e9e62" onclick="ouvrirSalon()">Ouvrir la partie</button><button class="alt" onclick="creating=false;show()">Retour</button></div>';
+  +optsBlock(opts,'setOpt')+'<br><button style="background:#1e9e62" onclick="ouvrirSalon()">Ouvrir la partie</button><button class="alt" onclick="creating=false;show()">Retour</button></div>';
 }
 async function ouvrirSalon(){
   await pull(true,true);
   if(fresh(G)){creating=false;show();return}
   const u=G&&G.used?G.used:{};
-  G=libre();G.used=u;used=u;G.status='salon';G.source=source;G.master='A';
+  G=libre();G.used=u;used=u;G.status='salon';G.source=source;G.opts={...opts};G.master='A';
   G.teams=[{letter:'A',emo:joinEmo,name:joinName.trim()||'Équipe A',owner:CID}];
   joinName='';MODE='multi';creating=false;commit();
 }
@@ -415,7 +471,7 @@ function lobby(){
     h+='<div class="card"><p><b>Rejoindre la partie</b></p><input maxlength="16" placeholder="Nom de votre équipe" value="'+esc(joinName)+'" oninput="joinName=this.value">'
       +(free.length?(joinSel=free.includes(joinSel)?joinSel:free[0],'<p class="small">Choisissez votre icône :</p><div class="line">'+emoSelect(free,joinSel,'joinSel=this.value')+'<button class="ok" style="margin:5px 0" onclick="rejoindre(joinSel)">Rejoindre</button></div>'):'<p>La partie est complète (6 équipes).</p>')+'</div>';
   }else if(master){
-    h+='<div class="card"><p><b>Questions de la partie</b></p>'+srcButtons(G.source||'nous','setSrc')+'</div>'
+    h+='<div class="card"><p><b>Questions de la partie</b></p>'+srcButtons(G.source||'nous','setSrc')+optsBlock({...opts,...G.opts},'setOptM')+'</div>'
       +(G.teams.length>=2?'<button class="ok" onclick="lancer()">Commencer la partie</button>':'<div class="card"><p class="small">Il faut au moins 2 équipes. Envoyez le lien de cette page aux autres téléphones.</p></div>')
       +'<button class="alt" onclick="annuler()">Annuler la partie</button>';
   }else{
@@ -438,7 +494,7 @@ function joinPick(){
 }
 function prendre(i){if(G&&G.teams[i]){G.teams[i].owner=CID;spectate=false;commit()}}
 function newGame(){
-  S={source:G.source||'nous',teams:G.teams.map(t=>({name:t.name,icon:t.letter,pos:'h',gems:[]})),turn:rnd(G.teams.length),phase:'roll',msg:'',dests:[]};
+  S={source:G.source||'nous',...opts,...G.opts,teams:G.teams.map(t=>({name:t.name,icon:t.letter,pos:'h',gems:[]})),turn:rnd(G.teams.length),phase:'roll',msg:'',dests:[]};
   S.msg=S.teams[S.turn].name+' commence.';G.S=S;
 }
 function lancer(){if(!isMaster()||G.teams.length<2)return;G.status='jeu';G.wins={};newGame();commit()}
@@ -466,6 +522,7 @@ async function boot(){
   if(S){lastRoll=S.rollId||0;lastWin=S.win?S.win.id:0}
   prevNeed=needsMe();show();
   if(sb){
+    syncFlags();
     live();
     setInterval(()=>{if(!document.hidden&&MODE!=='solo')pull()},3000);
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&MODE!=='solo')pull()});
