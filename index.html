@@ -11,7 +11,7 @@ button{background:#25304f;color:#fff;font-weight:700;box-shadow:0 4px 0 #0003}bu
 .row{display:flex;gap:10px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid button{margin:0}
 .team{background:#fffdf7;border-radius:16px;padding:8px 10px;border:3px solid transparent;box-shadow:0 4px 10px #0002;font-weight:700;min-width:0;overflow-wrap:anywhere}.team.on{border-color:#e5383b;background:#fff3d6}.team.on .badge{animation:bp .8s infinite alternate}@keyframes bp{to{transform:scale(1.25)}}.act{animation:pw .8s infinite alternate;transform-box:fill-box;transform-origin:center}@keyframes pw{to{transform:scale(1.22)}}
 .stars{font-size:21px;letter-spacing:2px}
-svg{display:block;width:calc(100% + 28px);margin:6px -14px}
+#board{touch-action:pan-y}svg{display:block;width:calc(100% + 28px);margin:6px -14px}
 .die{flex:none;width:56px;height:56px;border-radius:14px;background:#fff;border:2px solid #ddd;box-shadow:0 5px 0 #bbb;display:grid;grid:repeat(3,1fr)/repeat(3,1fr);padding:7px}
 .die i{width:10px;height:10px;border-radius:50%;margin:auto}.die i.p{background:#25304f}
 .line{display:flex;align-items:center;gap:14px;margin-bottom:10px}
@@ -193,15 +193,16 @@ function svg(){
   }
   if(dests.length)for(const id of order){if(dests.includes(id))continue;const[x,y]=pos(id);o+='<circle cx="'+x+'" cy="'+y+'" r="'+(radius(id)+2)+'" fill="#173b7a" opacity=".62" pointer-events="none"/>'}
 for(const id of dests){const[x,y]=pos(id);o+='<circle cx="'+x+'" cy="'+y+'" r="'+(radius(id)+6)+'" fill="none" stroke="#0d2552" stroke-width="11"/><circle class="halo" cx="'+x+'" cy="'+y+'" r="'+(radius(id)+6)+'" fill="none" stroke="#ffd66b" stroke-width="5"/>'}
-  const groups={};S.teams.forEach(t=>(groups[t.pos]=groups[t.pos]||[]).push(t));
+  // pion de l'équipe qui joue en grand, les autres petits et transparents au bord de leur case
+  const cur=S.phase!=='end'?S.teams[S.turn]:null,groups={};
+  S.teams.forEach(t=>{if(t!==cur)(groups[t.pos]=groups[t.pos]||[]).push(t)});
+  const pawn=(t,x,y,r,on)=>'<g pointer-events="none"'+(on?' class="act"':' opacity=".6"')+'>'+(on?'<circle cx="'+x+'" cy="'+y+'" r="'+(r+5)+'" fill="none" stroke="#ffd66b" stroke-width="3.5"/><ellipse cx="'+x+'" cy="'+(y+r-1)+'" rx="10" ry="4" fill="#0005"/>':'')+'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="#fff" stroke="#e5383b" stroke-width="'+(on?4:1.5)+'"/><text x="'+x+'" y="'+(y+r*.42)+'" font-size="'+(r*1.1)+'" text-anchor="middle">'+(EMO[t.icon]||t.icon)+'</text></g>';
   for(const[id,list]of Object.entries(groups)){
-    const[cx,cy]=pos(id),n=list.length,hub=id==='h',r=hub?(n===1?14:n<=3?10:8):(n>2?12:14);
-    const d=hub?(n===1?0:n===2?10:n===3?12:14):n===1?0:n===2?12:16;
-    list.forEach((t,i)=>{
-      const a=(i/n*360+(id==='h'&&n===1?90:n===2?20:-90))*Math.PI/180,x=cx+d*Math.cos(a),y=cy+d*Math.sin(a);
-      const on=t===S.teams[S.turn]&&S.phase!=='end';o+='<g pointer-events="none"'+(on?' class="act"':'')+'>'+(on?'<circle cx="'+x+'" cy="'+y+'" r="'+(r+5)+'" fill="none" stroke="#ffd66b" stroke-width="3.5"/>':'')+'<ellipse cx="'+x+'" cy="'+(y+r-1)+'" rx="10" ry="4" fill="#0005"/><circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="#fff" stroke="#e5383b" stroke-width="4"/><text x="'+x+'" y="'+(y+r*.42)+'" font-size="'+(r*1.1)+'" text-anchor="middle">'+(EMO[t.icon]||t.icon)+'</text></g>';
-    });
+    const[cx,cy]=pos(id),d=radius(id)+(id==='h'?0:1);
+    list.forEach((t,i)=>{const a=(i*360/Math.max(list.length,4)-45)*Math.PI/180;o+=pawn(t,cx+d*Math.cos(a),cy+d*Math.sin(a),7,false)});
   }
+  if(cur){const[x,y]=pos(cur.pos);o+=pawn(cur,x,y,14,true)}
+  else S.teams.forEach((t,i)=>{if(t.pos==='h'){const[x,y]=pos('h');o+=pawn(t,x,y,14,true)}});
   // zones tactiles des destinations, au-dessus des pions
   for(const id of(mine(S.turn)?dests:[])){const[x,y]=pos(id);o+='<circle class="dest" cx="'+x+'" cy="'+y+'" r="14" fill="transparent" onclick="move(\''+id+'\')"/>'}
   return o+'</svg>';
@@ -212,7 +213,7 @@ const color=id=>{const s=board[id];return s.type==='double'?'linear-gradient(135
 const where=id=>{const[x,y]=pos(id);return(y<-40?'haut':y>40?'bas':'milieu')+(x<-40?' gauche':x>40?' droite':'')};
 const die=n=>{const on=[[4],[2,6],[2,4,6],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]][n-1];return'<div class="die" role="img" aria-label="Dé : '+n+'">'+[0,1,2,3,4,5,6,7,8].map(i=>'<i class="'+(on.includes(i)?'p':'')+'"></i>').join('')+'</div>'};
 const catButtons=()=>'<div class="grid">'+CATS.map((c,i)=>'<button style="background:'+COL[i]+'" onclick="choose('+i+')">'+ICON[i]+' '+c+'</button>').join('')+'</div>';
-const zoomBtn=()=>'<button class="alt" onclick="toggleAll()">'+(showAll?'Zoomer sur les cases possibles':'Voir tout le plateau')+'</button>';
+const zoomHint=()=>'<p class="small" style="text-align:center">🤏 Pincez le plateau avec deux doigts pour zoomer ou dézoomer.</p>';
 const waiting=h=>'<p class="q">⏳ '+h+'</p>';
 function winsLine(){
   if(!G||!G.wins||!Object.keys(G.wins).length)return'';
@@ -229,11 +230,11 @@ function panel(){
   if(S.phase==='end')return endPanel(t,n);
   if(S.phase==='roll')return mine(S.turn)?'<p class="q">'+badge(t.icon)+' Au tour de <b>'+n+'</b></p><button onclick="roll()">🎲 Lancer le dé</button>':waiting(badge(t.icon)+' Au tour de <b>'+n+'</b>…');
   if(S.phase==='move'){
-    if(!mine(S.turn))return'<div class="line">'+die(S.die)+'<div><b>'+n+'</b> a fait '+S.die+' et choisit où aller…</div></div>'+zoomBtn();
+    if(!mine(S.turn))return'<div class="line">'+die(S.die)+'<div><b>'+n+'</b> a fait '+S.die+' et choisit où aller…</div></div>'+zoomHint();
     const labels=S.dests.map(label);
     return'<div class="line">'+die(S.die)+'<div><b>'+n+'</b>, vous avez fait '+S.die+'.<br>Où allez-vous ?</div></div><div class="grid">'+S.dests.map((d,i)=>{
       const bg=color(d),twice=labels.indexOf(labels[i])!==labels.lastIndexOf(labels[i]);
-      return'<button style="background:'+bg+'" onclick="move(\''+d+'\')">'+labels[i]+(twice?'<br><span class="small">'+where(d)+'</span>':'')+'</button>'}).join('')+'</div>'+zoomBtn();
+      return'<button style="background:'+bg+'" onclick="move(\''+d+'\')">'+labels[i]+(twice?'<br><span class="small">'+where(d)+'</span>':'')+'</button>'}).join('')+'</div>'+zoomHint();
   }
   if(S.phase==='pickcat')return mine(S.turn)?'<p><b>'+n+'</b>, choisissez votre catégorie :</p>'+catButtons():waiting('<b>'+n+'</b> choisit sa catégorie…');
   const fl=f?'<p class="small">Finale : question '+(f.i+1)+' sur 6 · '+f.good+' bonne(s), il en faut 3</p>':'';
@@ -265,7 +266,7 @@ function render(){syncEmo();
   const bottom=!M?'<button class="alt" onclick="askQuit()">'+(sure?'Confirmer : abandonner la partie':'Abandonner')+'</button>'
     :isMaster()?'<button class="alt" onclick="askQuit()">'+(sure?'Confirmer : terminer la partie pour tout le monde':'Terminer la partie')+'</button>'
     :mi()<0?'<button class="alt" onclick="spectate=false;show()">Choisir mon équipe</button>':'';
-  app.innerHTML='<h1>⭐ Les Six Savoirs</h1>'+you()+(focus?card+teams+svg():teams+msg+svg()+card)+bottom;
+  app.innerHTML='<h1>⭐ Les Six Savoirs</h1>'+you()+(focus?card+teams+svg():S.phase==='roll'?card+msg+teams+svg():teams+msg+svg()+card)+bottom;
   fxAfter();
 }
 function update(){
@@ -439,7 +440,7 @@ async function boot(){
 }
 // ===== Dé 3D, annonce de camembert, zoom =====
 const FULLVB=[-196,-223,392,446],reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
-let curVB=FULLVB.slice(),vbRaf=0,showAll=false,diceBusy=false,winBusy=false,lastRoll=0,lastWin=0,pendingRoll=null,zoomKey='';
+let curVB=FULLVB.slice(),vbRaf=0,userVB=null,diceBusy=false,winBusy=false,lastRoll=0,lastWin=0,pendingRoll=null,zoomKey='';
 const DF=[[4],[2,6],[2,4,6],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]],DFIN={1:[0,0],6:[0,180],3:[0,-90],4:[0,90],2:[-90,0],5:[90,0]};
 function ensureDice(){
   let o=document.getElementById('dice');
@@ -488,7 +489,8 @@ function fxBefore(){
   }
 }
 function zoomTarget(){
-  if(!S||S.phase!=='move'||diceBusy||showAll)return FULLVB;
+  if(userVB)return userVB;
+  if(!S||S.phase!=='move'||diceBusy)return FULLVB;
   const pts=[pos(S.teams[S.turn].pos)].concat(S.dests.map(pos)),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
   const x0=Math.min(...xs)-36,x1=Math.max(...xs)+36,y0=Math.min(...ys)-36,y1=Math.max(...ys)+36,cx=(x0+x1)/2,cy=(y0+y1)/2,ar=392/446;
   const w0=Math.max(x1-x0,170),h0=y1-y0;
@@ -510,10 +512,31 @@ function zoomTo(){
 }
 function fxAfter(){
   const k=S?(S.rollId||0)+':'+S.phase:'';
-  if(k!==zoomKey){zoomKey=k;showAll=false}
+  if(k!==zoomKey){zoomKey=k;userVB=null}
   zoomTo();
 }
-function toggleAll(){showAll=!showAll;zoomTo();render()}
+let pinch=null;
+const gap=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY)||1;
+function inBoard(el,t,vb){
+  const b=el.getBoundingClientRect(),k=Math.min(b.width/vb[2],b.height/vb[3]);
+  const x=(t[0].clientX+t[1].clientX)/2-b.left-(b.width-vb[2]*k)/2,y=(t[0].clientY+t[1].clientY)/2-b.top-(b.height-vb[3]*k)/2;
+  return[vb[0]+x/k,vb[1]+y/k,x/k/vb[2],y/k/vb[3]];
+}
+app.addEventListener('touchstart',e=>{
+  const el=e.target.closest&&e.target.closest('#board');
+  if(!el||e.touches.length!==2)return;
+  e.preventDefault();cancelAnimationFrame(vbRaf);
+  const vb=curVB.slice();pinch={el,vb,d:gap(e.touches),at:inBoard(el,e.touches,vb)};
+},{passive:false});
+app.addEventListener('touchmove',e=>{
+  if(!pinch||e.touches.length!==2)return;
+  e.preventDefault();
+  const w=Math.max(FULLVB[2]/3,Math.min(FULLVB[2],pinch.vb[2]*pinch.d/gap(e.touches))),h=w*FULLVB[3]/FULLVB[2];
+  const now=inBoard(pinch.el,e.touches,pinch.vb),fit=(v,size,i)=>Math.max(FULLVB[i],Math.min(FULLVB[i]+FULLVB[i+2]-size,v));
+  userVB=curVB=[fit(pinch.at[0]-now[2]*w,w,0),fit(pinch.at[1]-now[3]*h,h,1),w,h];
+  const el=document.getElementById('board');if(el)el.setAttribute('viewBox',curVB.join(' '));
+},{passive:false});
+for(const n of['touchend','touchcancel'])app.addEventListener(n,e=>{if(e.touches.length<2)pinch=null});
 function pie(g){
   let o='<svg viewBox="-20 -20 40 40" style="width:40px;height:40px;margin:4px 0 0;display:block" role="img" aria-label="Camemberts gagnés">';
   for(let k=0;k<6;k++){const a=(k*60-90)*Math.PI/180,b=((k+1)*60-90)*Math.PI/180;o+='<path d="M0 0L'+18*Math.cos(a)+' '+18*Math.sin(a)+'A18 18 0 0 1 '+18*Math.cos(b)+' '+18*Math.sin(b)+'Z" fill="'+(g.includes(k)?COL[k]:'#e3e0d6')+'" stroke="#fffdf7" stroke-width="1.5"/>'}
