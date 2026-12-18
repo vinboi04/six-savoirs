@@ -139,7 +139,7 @@ function flag(i,kind){
   flags[q.q]={a:q.a,cat:q.cat,jeter:kind==='jeter',t:Date.now()};saveFlags();syncFlags();
   if(kind!=='jeter'){toast('Notée « à corriger ».');return render()}
   toast('Question jetée : elle ne sortira plus.');
-  if(i<0){if(S.final){S.question=pick(S.final.i);S.shown=false}else{S.question=pick(q.cat);S.shown=false}S.other=null}
+  if(i<0){if(S.final){S.question=pick(S.final.i);S.shown=false;S.given=null;S.auto=null}else{S.question=pick(q.cat);S.shown=false;S.given=null;S.auto=null}S.other=null}
   else S.pair[i]=pick(q.cat);
   update();
 }
@@ -158,9 +158,9 @@ function copyFlags(){
   const t=Object.entries(flags).filter(([q])=>flagOn(q)).map(([q,f])=>(f.jeter?'À jeter':'À corriger')+' | '+CATS[f.cat]+' | '+q+' | '+f.a).join('\n');
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Liste copiée.'),()=>prompt('Copiez la liste :',t));
 }
-function ask(cat){S.other=null;S.pair=null;S.question=pick(cat);S.shown=false;S.phase='question'}
-function askTwo(two){S.pair=two.map(pick);S.question=null;S.shown=false;S.phase='question'}
-function keep(i){if(!S.pair||!mine(reader()))return;S.other=S.pair[1-i];S.question=S.pair[i];S.pair=null;update()}
+function ask(cat){S.other=null;S.pair=null;S.question=pick(cat);S.shown=false;S.given=null;S.auto=null;S.phase='question'}
+function askTwo(two){S.pair=two.map(pick);S.question=null;S.shown=false;S.given=null;S.auto=null;S.phase='question'}
+function keep(i){if(!S.pair||!(mine(reader())||(S.remote&&mine(S.turn))))return;S.other=S.pair[1-i];S.question=S.pair[i];S.pair=null;update()}
 function skipTwo(){if(!S.pair||!mine(reader()))return;S.pair=S.pair.map(q=>pick(q.cat));update()}
 const badge=l=>'<span class="badge">'+(EMO[l]||l)+'</span>';
 let draftEmo=[];
@@ -177,18 +177,20 @@ function setup(){fixEmo();
   +optsBlock(opts,'setOpt')+'<br><button style="background:#1e9e62" onclick="start()">Commencer</button>'+multiBtn()
   +'<p class="small">Questions OpenQuizzDB : <a href="https://www.openquizzdb.org">openquizzdb.org</a>, triées et adaptées, licence <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.fr">CC BY-SA 4.0</a>.</p>'+flagList()+'</div>';
 }
-let opts={recent:3,goal:6,timer:false};
-function optsBlock(o,fn){
+let opts={recent:3,goal:6,timer:false,remote:false};
+let HIST=[],lastSnap='',typed='';
+function optsBlock(o,fn,multi){
   const row=(title,k,list)=>'<p><b>'+title+'</b></p><div class="row">'+list.map(([v,l])=>'<button class="'+(o[k]===v?'':'alt')+'" style="padding:9px 4px;font-size:14px" aria-pressed="'+(o[k]===v)+'" onclick="'+fn+'(\''+k+'\','+v+')">'+(o[k]===v?'✓ ':'')+l+'</button>').join('')+'</div>';
   return row('Questions sur 2022-2026','recent',[[6,'Peu'],[3,'Moyen'],[2,'Beaucoup']])
     +'<p class="small">Environ une sur '+o.recent+'.</p>'
     +row('Camemberts pour gagner','goal',[[3,'3'],[4,'4'],[6,'6']])
-    +row('Chrono de 30 secondes','timer',[[false,'Sans'],[true,'Avec']]);
+    +row('Chrono de 30 secondes','timer',[[false,'Sans'],[true,'Avec']])
+    +(multi?row('Jeu à distance','remote',[[false,'Sans'],[true,'Avec']])+'<p class="small">Avec : la question s’affiche sur l’écran de toutes les équipes. L’équipe qui répond tape sa réponse (ou touche la lettre pour un QCM) et tous la voient.</p>':'');
 }
 function setOpt(k,v){opts[k]=v;show()}
 function setOptM(k,v){if(isMaster()){G.opts={...opts,...G.opts,[k]:v};commit()}}
 function start(){
-  chronoKey='';
+  chronoKey='';HIST=[];lastSnap='';
   MODE='solo';S={source,...opts,teams:draft.map((n,i)=>({name:n.trim()||'Équipe '+L[i],icon:L[i],emo:draftEmo[i],pos:'h',gems:[]})),turn:rnd(draft.length),phase:'roll',msg:'',dests:[]};
   S.msg=S.teams[S.turn].name+' commence.';update();
 }
@@ -209,14 +211,14 @@ function move(to){
 }
 function choose(c){if(S.phase!=='pickcat'||!mine(S.turn))return;ask(c);update()}
 function reveal(){if(S.phase!=='question'||!mine(reader()))return;S.shown=true;update()}
-function skip(){if(S.phase!=='question'||!S.question||!mine(reader()))return;S.question=pick(S.question.cat);S.shown=false;update()}
+function skip(){if(S.phase!=='question'||!S.question||!mine(reader()))return;S.question=pick(S.question.cat);S.shown=false;S.given=null;S.auto=null;update()}
 function judge(ok){
   if(S.phase!=='question'||!S.shown||!S.question||!mine(reader()))return;
   const t=S.teams[S.turn],{cat,a}=S.question,f=S.final;
   const st=t.st||(t.st=CATS.map(()=>[0,0]));st[cat][1]++;if(ok)st[cat][0]++;
   if(f){
     if(ok)f.good++;f.i++;
-    if(f.i<6){S.question=pick(f.i);S.shown=false;return update()}
+    if(f.i<6){S.question=pick(f.i);S.shown=false;S.given=null;S.auto=null;return update()}
     S.question=null;S.final=null;
     if(f.good>=3){S.phase='end';if(MODE==='multi'){G.wins=G.wins||{};G.wins[t.icon]=(G.wins[t.icon]||0)+1}S.msg=t.name+' : '+f.good+' bonnes réponses sur 6.'}
     else{S.msg='Finale ratée pour '+t.name+' : '+f.good+' sur 6. Il faudra ressortir du centre et y revenir.';S.turn=reader();S.phase='roll'}
@@ -314,6 +316,47 @@ function endPanel(t,n){
   if(isMaster())return h+winsLine()+'<button class="ok" onclick="rejouer()">Rejouer avec les mêmes équipes</button><button class="alt" onclick="nouvellesEquipes()">Nouvelles équipes</button>';
   return h+winsLine()+'<p class="small">En attente du maître de la partie…</p>';
 }
+function give(x){
+  if(S.phase!=='question'||!S.remote||!S.question||S.given||!mine(S.turn))return;
+  const q=S.question;
+  if(q.choices){const text=q.choices[x];if(text===undefined)return;S.given={text,i:x};S.shown=true;S.auto=text===q.a}
+  else{const text=String(x||'').trim();if(!text)return toast('Écrivez votre réponse.');S.given={text};typed=''}
+  update();
+}
+function remoteView(){
+  const t=S.teams[S.turn],n=esc(t.name),r=esc(S.teams[reader()].name),me=mine(S.turn);
+  const list=q=>q.choices?'<p>'+q.choices.map((c,i)=>'<b>'+'ABCD'[i]+'.</b> '+esc(c)).join('<br>')+'</p>':'';
+  if(S.pair)return'<p class="small"><b>'+r+'</b> lit les <b>deux</b> questions à <b>'+n+'</b>'+(me?', qui choisit.':'.')+'</p>'
+    +S.pair.map((q,i)=>tag(q.cat)+'<p class="q">'+esc(q.q)+'</p>'+list(q)+(me?'<button style="background:'+COL[q.cat]+'" onclick="keep('+i+')">Nous répondons à celle-ci</button>':'')).join('<br>')
+    +(me?'':'<p class="small">⏳ '+n+' choisit sa question…</p>');
+  const q=S.question,g=S.given;
+  let h=tag(q.cat)+'<p class="small">Question pour <b>'+n+'</b> · lue par <b>'+r+'</b></p><p class="q">'+esc(q.q)+'</p>';
+  if(q.choices&&me&&!g)h+='<div class="grid">'+q.choices.map((c,i)=>'<button class="alt" style="text-align:left" onclick="give('+i+')"><b>'+'ABCD'[i]+'.</b> '+esc(c)+'</button>').join('')+'</div>';
+  else h+=list(q);
+  if(!q.choices&&me&&!g)h+='<input id="ans" maxlength="80" placeholder="Votre réponse" value="'+esc(typed)+'" oninput="typed=this.value" onkeydown="if(event.key===\'Enter\')give(typed)"><button onclick="give(typed)">Envoyer ma réponse</button>';
+  if(g)h+='<p class="q">💬 '+(me?'Votre réponse':'Réponse de <b>'+n+'</b>')+' : <b>'+esc(g.text)+'</b></p>';
+  else if(!me)h+='<p class="small">⏳ '+n+' réfléchit…</p>';
+  if(S.shown)h+='<p class="q">Bonne réponse : <b>'+esc(q.a)+'</b></p>'+(S.auto==null?'':'<p class="q">'+(S.auto?'✅ Juste !':'❌ Raté.')+'</p>');
+  else if(g&&me)h+='<p class="small">⏳ '+r+' vérifie votre réponse…</p>';
+  if(S.timer&&!g&&!S.shown)h+='<p class="q" id="chrono" role="timer" style="text-align:center"></p>';
+  return h;
+}
+const snap=()=>JSON.stringify({S,w:MODE==='multi'&&G?G.wins:null});
+function trackHist(){
+  if(!S){HIST=[];lastSnap='';return}
+  const c=snap();
+  if(lastSnap&&c!==lastSnap){HIST.push(lastSnap);if(HIST.length>20)HIST.shift()}
+  lastSnap=c;
+}
+function undoLast(){
+  if(!HIST.length||(MODE==='multi'&&!isMaster()))return;
+  const d=JSON.parse(HIST.pop());
+  S=d.S;if(MODE==='multi')G.wins=d.w||{};
+  S.win=null;if(S.phase==='move')S.rollId=Date.now();
+  lastSnap=snap();typed='';
+  toast('Action annulée.');
+  update();
+}
 function panel(){
   const t=S.teams[S.turn],n=esc(t.name),other=S.teams[reader()],r=esc(other.name),f=S.final;
   if(S.phase==='end')return endPanel(t,n);
@@ -327,6 +370,7 @@ function panel(){
   }
   if(S.phase==='pickcat')return mine(S.turn)?'<p><b>'+n+'</b>, choisissez votre catégorie :</p>'+catButtons():waiting('<b>'+n+'</b> choisit sa catégorie…');
   const fl=f?'<p class="small">Finale : question '+(f.i+1)+' sur 6 · '+f.good+' bonne(s), il en faut 3</p>':'';
+  if(S.remote&&!mine(reader()))return fl+remoteView();
   if(!mine(reader())){
     const cats=S.pair?S.pair.map(q=>tag(q.cat)).join(' '):tag(S.question.cat),what=S.pair?'les deux questions':'la question';
     return fl+cats+'<p class="q">'+(mine(S.turn)?'<b>'+r+'</b> vous lit '+what+'. Écoutez bien !':'<b>'+r+'</b> lit '+what+' à <b>'+n+'</b>…')+'</p>';
@@ -336,8 +380,8 @@ function panel(){
     +S.pair.map((q,i)=>tag(q.cat)+'<p class="q">'+esc(q.q)+'</p>'+list(q)+'<button style="background:'+COL[q.cat]+'" onclick="keep('+i+')">Ils répondent à celle-ci</button>'+flagButtons(i)+'<br>').join('')
     +'<button class="alt" onclick="skipTwo()">Changer les questions</button>';
   return fl+tag(S.question.cat)
-    +'<p class="small"><b>'+r+'</b> lit la question à <b>'+n+'</b></p><p class="q">'+esc(S.question.q)+'</p>'+list(S.question)+(S.timer&&!S.shown?'<p class="q" id="chrono" role="timer" style="text-align:center"></p>':'')
-    +(S.shown?'<p class="q">Réponse : <b>'+esc(S.question.a)+'</b></p>'+(S.other?'<p class="small">Pour info, l’autre question : '+esc(S.other.q)+'<br>Réponse : <b>'+esc(S.other.a)+'</b></p>':'')+'<div class="row"><button class="ok" onclick="judge(true)">Bonne</button><button class="no" onclick="judge(false)">Mauvaise</button></div>'
+    +'<p class="small"><b>'+r+'</b> lit la question à <b>'+n+'</b></p><p class="q">'+esc(S.question.q)+'</p>'+list(S.question)+(S.remote?(S.given?'<p class="q">💬 Réponse donnée par <b>'+n+'</b> : <b>'+esc(S.given.text)+'</b></p>':'<p class="small">⏳ '+n+' n’a pas encore répondu.</p>'):'')+(S.timer&&!S.shown?'<p class="q" id="chrono" role="timer" style="text-align:center"></p>':'')
+    +(S.shown?'<p class="q">Réponse : <b>'+esc(S.question.a)+'</b></p>'+(S.other?'<p class="small">Pour info, l’autre question : '+esc(S.other.q)+'<br>Réponse : <b>'+esc(S.other.a)+'</b></p>':'')+(S.auto!=null?'<p class="q">'+(S.auto?'✅ Verdict automatique : bonne réponse':'❌ Verdict automatique : mauvaise réponse')+'</p><div class="row"><button class="'+(S.auto?'ok':'no')+'" onclick="judge('+S.auto+')">Valider</button><button class="alt" onclick="judge('+!S.auto+')">Corriger : '+(S.auto?'mauvaise':'bonne')+'</button></div>':'<div class="row"><button class="ok" onclick="judge(true)">Bonne</button><button class="no" onclick="judge(false)">Mauvaise</button></div>')
     :'<button onclick="reveal()">Voir la réponse</button><button class="alt" onclick="skip()">Changer de question</button>')+flagButtons(-1);
 }
 function askQuit(){if(sure){sure=false;MODE==='multi'?terminer():quit()}else{sure=true;render()}}
@@ -347,14 +391,16 @@ const you=()=>{
   return'<p class="small" style="text-align:center;color:#fff;opacity:.9;margin:-6px 0 8px">'+(i<0?'👀 Vous regardez la partie':'Vous êtes '+badge(G.teams[i].letter)+' <b>'+esc(G.teams[i].name)+'</b>'+(isMaster()?' · maître':''))+'</p>';
 };
 function render(){syncEmo();
+  if(MODE!=='multi'||isMaster())trackHist();
   fxBefore();
   const M=MODE==='multi';
   const teams='<div class="grid">'+S.teams.map((t,i)=>'<div class="team '+(i===S.turn?'on':'')+'">'+badge(t.icon)+' '+esc(t.name)+(M&&G.wins&&G.wins[t.icon]?' 🏅'+G.wins[t.icon]:'')+pie(t.gems)+(S.goal&&S.goal<6?'<span class="small">'+t.gems.length+' sur '+S.goal+'</span>':'')+'</div>').join('')+'</div>';
   const card='<div class="card">'+panel()+'</div>',msg=S.msg?'<div class="card">'+esc(S.msg)+'</div>':'';
   const focus=S.phase==='question';
-  const bottom=!M?'<button class="alt" onclick="askQuit()">'+(sure?'Confirmer : abandonner la partie':'Abandonner')+'</button>'
+  const undo=(!M||isMaster())&&HIST.length?'<button class="alt" onclick="undoLast()">↩ Annuler la dernière action</button>':'';
+  const bottom=undo+(!M?'<button class="alt" onclick="askQuit()">'+(sure?'Confirmer : abandonner la partie':'Abandonner')+'</button>'
     :isMaster()?'<button class="alt" onclick="askQuit()">'+(sure?'Confirmer : terminer la partie pour tout le monde':'Terminer la partie')+'</button>'
-    :mi()<0?'<button class="alt" onclick="spectate=false;show()">Choisir mon équipe</button>':'';
+    :mi()<0?'<button class="alt" onclick="spectate=false;show()">Choisir mon équipe</button>':'');
   app.innerHTML='<h1>⭐ Les Six Savoirs</h1>'+you()+(focus?card+teams+svg():S.phase==='roll'?card+msg+teams+svg():teams+msg+svg()+card)+bottom;
   fxAfter();chrono();
 }
@@ -376,7 +422,7 @@ const isMaster=()=>{const i=mi();return i>=0&&G.teams[i].letter===G.master};
 const mine=i=>MODE==='solo'||mi()===i;
 function needsMe(){
   if(MODE!=='multi'||!G||G.status!=='jeu'||!S)return false;
-  const p=S.phase;return(['roll','move','pickcat'].includes(p)&&mine(S.turn))||(p==='question'&&mine(reader()));
+  const p=S.phase;return(['roll','move','pickcat'].includes(p)&&mine(S.turn))||(p==='question'&&(mine(reader())||(S.remote&&mine(S.turn)&&!S.given)));
 }
 function toast(m){
   let d=document.getElementById('toast');
@@ -452,7 +498,7 @@ function createScreen(){
   +'<div class="line">'+emoSelect(ALLE,joinEmo,'pickEmo(this.value)')+'<input maxlength="16" placeholder="Nom de votre équipe" value="'+esc(joinName)+'" oninput="joinName=this.value"></div>'
   +'<p class="small">Menu à gauche : choisissez votre icône.</p>'
   +'<p><b>Questions de la partie</b></p>'+srcButtons(source,'pickSrc')
-  +optsBlock(opts,'setOpt')+'<br><button style="background:#1e9e62" onclick="ouvrirSalon()">Ouvrir la partie</button><button class="alt" onclick="creating=false;show()">Retour</button></div>';
+  +optsBlock(opts,'setOpt',true)+'<br><button style="background:#1e9e62" onclick="ouvrirSalon()">Ouvrir la partie</button><button class="alt" onclick="creating=false;show()">Retour</button></div>';
 }
 async function ouvrirSalon(){
   await pull(true,true);
@@ -471,7 +517,7 @@ function lobby(){
     h+='<div class="card"><p><b>Rejoindre la partie</b></p><input maxlength="16" placeholder="Nom de votre équipe" value="'+esc(joinName)+'" oninput="joinName=this.value">'
       +(free.length?(joinSel=free.includes(joinSel)?joinSel:free[0],'<p class="small">Choisissez votre icône :</p><div class="line">'+emoSelect(free,joinSel,'joinSel=this.value')+'<button class="ok" style="margin:5px 0" onclick="rejoindre(joinSel)">Rejoindre</button></div>'):'<p>La partie est complète (6 équipes).</p>')+'</div>';
   }else if(master){
-    h+='<div class="card"><p><b>Questions de la partie</b></p>'+srcButtons(G.source||'nous','setSrc')+optsBlock({...opts,...G.opts},'setOptM')+'</div>'
+    h+='<div class="card"><p><b>Questions de la partie</b></p>'+srcButtons(G.source||'nous','setSrc')+optsBlock({...opts,...G.opts},'setOptM',true)+'</div>'
       +(G.teams.length>=2?'<button class="ok" onclick="lancer()">Commencer la partie</button>':'<div class="card"><p class="small">Il faut au moins 2 équipes. Envoyez le lien de cette page aux autres téléphones.</p></div>')
       +'<button class="alt" onclick="annuler()">Annuler la partie</button>';
   }else{
@@ -494,6 +540,7 @@ function joinPick(){
 }
 function prendre(i){if(G&&G.teams[i]){G.teams[i].owner=CID;spectate=false;commit()}}
 function newGame(){
+  HIST=[];lastSnap='';
   S={source:G.source||'nous',...opts,...G.opts,teams:G.teams.map(t=>({name:t.name,icon:t.letter,pos:'h',gems:[]})),turn:rnd(G.teams.length),phase:'roll',msg:'',dests:[]};
   S.msg=S.teams[S.turn].name+' commence.';G.S=S;
 }
